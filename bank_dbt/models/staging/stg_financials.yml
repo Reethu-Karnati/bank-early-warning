@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: stg_financials
+    columns:
+      - name: bank_quarter_id
+        tests:
+          - unique
+          - not_null
+      - name: cert
+        tests:
+          - not_null
+      - name: report_date
+        tests:
+          - not_null

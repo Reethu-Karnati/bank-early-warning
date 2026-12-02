@@ -3,3 +3,6 @@
 .env
 .DS_Store
 *.duckdb
+bank_dbt/target/
+bank_dbt/logs/
+bank_dbt/dbt_packages/

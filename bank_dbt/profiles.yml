@@ -1,0 +1,7 @@
+bank_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../banks.duckdb
+      threads: 1
