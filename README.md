@@ -27,6 +27,12 @@ Using only public data available at the end of December 2022:
 
 **The rule:** deposits grew more than **2x** from Q1 2020 to their peak **and** then fell more than **10%** below that peak.
 
+## Pipeline
+
+Raw FDIC data (Python) → `stg_financials` (cleaned and tested in dbt) → `bank_warning_flags` (warning rule)
+
+![dbt lineage graph](docs/lineage.png)
+
 ## How the rule was built
 
 1. Pulled **64,445 rows** (4,700–5,200 banks × 13 quarters, Q1 2020 to Q1 2023) from the FDIC API, with a completeness check on every load.
