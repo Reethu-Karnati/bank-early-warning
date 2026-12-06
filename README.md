@@ -1,87 +1,101 @@
 # Bank Early-Warning System
 
-**Could we have spotted Silicon Valley Bank before it failed?**
+**Could public data have warned us before Silicon Valley Bank failed?**
 
-A data pipeline that pulls quarterly financial data for every FDIC-insured US bank and flags the ones showing early warning signs. It is tested against the real 2023 bank collapses.
-
-## Headline result
-
-Using only public data available at the end of December 2022:
-
-> **Of 162 US banks with more than $10B in assets, the rule flagged 5. Three of them collapsed within ten weeks.**
-
-| Flagged bank | Assets | Deposit growth to peak | Below peak (Dec 2022) | What happened |
-| --- | --- | --- | --- | --- |
-| Silicon Valley Bank | $209.0B | 3.2x | −12.5% | Failed March 10, 2023 |
-| Signature Bank | $110.4B | 2.6x | −18.8% | Failed March 12, 2023 |
-| First Horizon Bank | $78.7B | 2.2x | −14.3% | Still operating (growth came from a 2020 merger) |
-| First Interstate Bank | $32.2B | 2.4x | −10.7% | Still operating |
-| Silvergate Bank | $11.4B | 7.1x | −55.9% | Announced voluntary liquidation March 8, 2023 |
-
-| Measure | Value |
-| --- | --- |
-| Large banks that collapsed in early 2023 (base rate) | 4 of 162 (2.5%) |
-| Flagged banks that collapsed (precision) | 3 of 5 (60%) |
-| Collapses caught (recall) | 3 of 4 (75%) |
-| Lift over a random pick | about 24x |
-
-**The rule:** deposits grew more than **2x** from Q1 2020 to their peak **and** then fell more than **10%** below that peak.
+A data pipeline that pulls quarterly reports for every FDIC-insured US bank and flags banks showing early warning signs. It uses two signals for two kinds of crisis, and it is tested on both the 2023 bank collapses and the 2008 financial crisis.
 
 ## Pipeline
 
-Raw FDIC data (Python) → `stg_financials` (cleaned and tested in dbt) → `bank_warning_flags` (warning rule)
+FDIC API → Python (`ingest_fdic.py`) → CSV → `load_raw.py` → DuckDB → dbt staging models (cleaned and tested) → `bank_risk_score` (warning signals)
 
 ![dbt lineage graph](docs/lineage.png)
 
-## How the rule was built
+## Releases
 
-1. Pulled **64,445 rows** (4,700–5,200 banks × 13 quarters, Q1 2020 to Q1 2023) from the FDIC API, with a completeness check on every load.
-2. A single signal (deposits more than 10% below peak) flagged **583 banks** across all sizes: too many false alarms.
-3. Comparing each bank with the industry's own drop (−3.5% in Dec 2022) did not reduce false alarms at a single date.
-4. Combining **boom growth + deep fall** cut alarms to **45 banks**. Limiting to banks over $10B cut it to **5**.
-5. Rewrote the logic from pandas into SQL (DuckDB window functions) and checked that both gave identical results.
+| Version | What it added |
+| --- | --- |
+| v0.1 | Explored SVB and other failed banks; first deposit-based warning rules |
+| v1.0 | All US banks; combined deposit rule; DuckDB SQL; dbt pipeline with tests |
+| v2.0 | 2008 backtest; merger-adjusted growth; Texas ratio credit signal; two-signal risk score in dbt |
+
+## The two signals
+
+| Signal | Catches | Rule |
+| --- | --- | --- |
+| **Deposit signal** | Deposit runs (like 2023) | Deposits grew more than 2x from the start (adjusted for mergers) **and** are now more than 10% below their peak; bank had at least $1B deposits at the start |
+| **Capital signal** | Bad-loan crises (like 2008) | Texas ratio above 50%: (bad loans + repossessed property) ÷ (core capital + loan-loss reserves) |
+
+A bank over $10B in assets is flagged if **either** signal fires.
+
+## Results
+
+**2023 collapses (data as of Dec 31, 2022, 162 banks over $10B)**
+
+| Flagged bank | Signal | What happened |
+| --- | --- | --- |
+| Silicon Valley Bank | Deposit | Failed March 10, 2023 |
+| Signature Bank | Deposit | Failed March 12, 2023 |
+| Silvergate Bank | Deposit | Announced voluntary liquidation March 8, 2023 |
+| MidFirst Bank | Capital | Still operating (false alarm, likely government-guaranteed loans) |
+
+- Adjusting growth for mergers (FDIC structure-change codes 221 and 223) removed two false alarms (First Horizon, First Interstate).
+- First Republic was **not** caught: its deposits kept growing until the run in early 2023.
+
+**2008 crisis (data as of June 30, 2008; outcomes Aug 2008 – Dec 2011)**
+
+| Rule (all 8,541 banks, base rate 4.9%) | Flagged | Failed or rescued | Failures caught | Lift |
+| --- | --- | --- | --- | --- |
+| Bad loans > 5% | 534 | 28.1% | 35.7% | 5.7x |
+| Texas ratio > 50% | 344 | 41.9% | 34.3% | 8.5x |
+| Texas ratio > 100% | 78 | 78.2% | 14.5% | 15.9x |
+
+- The deposit signal alone missed the big 2008 failures: they came from bad loans, not deposit runs. That is why the capital signal was added.
 
 ## Known limitations
 
-- **One period, small sample:** 5 flags in one quarter. The rule needs testing on other years before it can be called reliable.
-- **First Republic Bank** was missed: its deposits kept growing until the run in Q1 2023.
-- **Mergers look like boom growth** (First Horizon roughly doubled through its 2020 merger). Merger history still needs to be handled.
-- **Outcome labels:** voluntary liquidations (like Silvergate) are not on the FDIC failures list, so outcomes need more than one source.
+- **Tuned after the fact:** the deposit rule was improved after seeing 2023 outcomes. On 2008, a period it was not tuned on, about half of its flags were real distress.
+- **Small samples:** only a handful of large banks are flagged in each period.
+- **Government-guaranteed loans** count as "bad" in FDIC data but carry little loss risk, which causes false alarms (MidFirst Bank).
+- **Internal restructurings** inside large banking groups can still look like growth.
+- **Reporting delay:** banks file quarterly reports weeks after quarter-end; backtests count only failures after a report would have been available.
 
 ## Data sources
 
-- [FDIC BankFind Suite API](https://api.fdic.gov/banks/docs/): `financials`, `failures` and `institutions` endpoints. Free and public.
-- Dollar amounts from the FDIC are in **thousands**.
+- [FDIC BankFind Suite API](https://api.fdic.gov/banks/docs/): `financials`, `failures`, `institutions` and `history` endpoints. Free and public.
+- Dollar amounts from the FDIC are in **thousands**; dbt staging models convert them to dollars.
 
-## Scripts
+## Project structure
 
-| Script | What it does |
+| Path | What it does |
 | --- | --- |
-| `step1_pull_svb.py` | Pulls 10 quarters of SVB financials |
-| `step2_pull_failed_banks.py` | Pulls SVB, Signature, First Republic and JPMorgan for the same quarters |
-| `step3_deposit_change.py` | Quarter-over-quarter deposit change and distance below peak (pandas) |
-| `step4_all_banks_one_quarter.py` | All US banks for one quarter, with a completeness check |
-| `step5_all_banks_all_quarters.py` | All US banks for 13 quarters |
-| `step6_rank_all_banks.py` | Ranks every bank's deposit drop |
-| `step7_combined_rule.py` | Combined warning rule and named watchlist |
-| `step8_duckdb_first_query.py` | Loads raw data into DuckDB; industry deposit totals |
-| `step9_sql_below_peak.py` | Below-peak rule in SQL (window function), validated against pandas |
-| `step10_relative_to_industry.py` | Each bank's drop compared with the industry's |
-| `step11_combined_by_size.py` | Combined rule for banks over $10B (headline result) |
+| `ingest_fdic.py` | Downloads all banks' quarterly data for a range of years: `python ingest_fdic.py 2020 2023` |
+| `step16_all_mergers.py` | Downloads mergers and absorptions for a date range |
+| `load_raw.py` | Loads the CSVs into DuckDB (`raw_financials`, `raw_mergers`) |
+| `bank_dbt/models/staging/` | `stg_financials`, `stg_mergers` with data tests |
+| `bank_dbt/models/marts/bank_risk_score.sql` | Deposit signal, capital signal, final risk flag |
+| `step1_...` to `step27_...` | The exploration and backtests, in the order they were built |
 
 ## How to run
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-pip install requests pandas duckdb
-python step5_all_banks_all_quarters.py
-python step8_duckdb_first_query.py
-python step11_combined_by_size.py
+pip install requests pandas duckdb dbt-duckdb
+python ingest_fdic.py 2020 2023
+python step16_all_mergers.py 2020-01-01 2022-12-31
+python load_raw.py
+cd bank_dbt
+dbt build
 ```
 
 ## Tools
 
-Python, pandas, requests, REST APIs, DuckDB (SQL, window functions), Git/GitHub.
+Python, pandas, requests, REST APIs, DuckDB, SQL (CTEs, window functions), dbt (models, sources, data tests, docs), Git/GitHub.
 
-Planned: dbt models and tests, Airflow or Dagster scheduling, a dashboard, merger handling, backtests on other years, and LLM classification of CFPB complaint data.
+## Roadmap
+
+- Handle government-guaranteed loans in the capital signal
+- Scheduled quarterly runs (Airflow or Dagster)
+- Dashboard of the current watchlist
+- Customer complaint data (CFPB) as a third signal, classified with an LLM
+- Migrate the dbt project to dbt v2
