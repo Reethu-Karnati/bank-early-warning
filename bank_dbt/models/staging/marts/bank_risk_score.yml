@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: bank_risk_score
+    columns:
+      - name: bank_quarter_id
+        tests:
+          - unique
+          - not_null
