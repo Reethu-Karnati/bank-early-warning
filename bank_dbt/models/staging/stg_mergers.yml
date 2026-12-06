@@ -1,0 +1,11 @@
+version: 2
+
+models:
+  - name: stg_mergers
+    columns:
+      - name: acquirer_cert
+        tests:
+          - not_null
+      - name: absorbed_cert
+        tests:
+          - not_null

@@ -5,3 +5,4 @@ sources:
     schema: main
     tables:
       - name: raw_financials
+      - name: raw_mergers
