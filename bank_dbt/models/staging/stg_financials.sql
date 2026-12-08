@@ -8,5 +8,6 @@ select
     ORE     * 1000                                           as repossessed_property_usd,
     RBCT1J  * 1000                                           as tier1_capital_usd,
     LNATRES * 1000                                           as loan_loss_reserves_usd,
+    NCGTYPAR * 1000                                          as guaranteed_noncurrent_loans_usd,
     NCLNLSR                                                  as noncurrent_loans_pct
 from {{ source('fdic', 'raw_financials') }}

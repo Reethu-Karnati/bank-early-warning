@@ -42,7 +42,7 @@ scored as (
             as growth_adjusted_x,
         round((b.total_deposits_usd / nullif(b.peak_deposits_usd, 0) - 1) * 100, 1)
             as below_peak_pct,
-        round((b.noncurrent_loans_usd + b.repossessed_property_usd)
+        round((b.noncurrent_loans_usd - coalesce(b.guaranteed_noncurrent_loans_usd, 0) + b.repossessed_property_usd)
               / nullif(b.tier1_capital_usd + b.loan_loss_reserves_usd, 0) * 100, 1)
             as texas_ratio_pct
     from bank b
