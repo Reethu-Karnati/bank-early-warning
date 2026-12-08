@@ -12,7 +12,7 @@ all_rows = []
 for year in range(start_year, end_year + 1):
     for qe in quarter_ends:
         q = f"{year}{qe}"
-        params = {"filters": f"REPDTE:{q}", "fields": "CERT,REPDTE,ASSET,DEP,NCLNLSR,NCLNLS,ORE,RBCT1J,LNATRES", "limit": 10000}
+        params = {"filters": f"REPDTE:{q}", "fields": "CERT,REPDTE,ASSET,DEP,NCLNLSR,NCLNLS,NCGTYPAR,ORE,RBCT1J,LNATRES", "limit": 10000}
         payload = requests.get(url, params=params).json()
         rows = [item["data"] for item in payload["data"]]
         print(q, "API total:", payload["meta"]["total"], "| received:", len(rows))
