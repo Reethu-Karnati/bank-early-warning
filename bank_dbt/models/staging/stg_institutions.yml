@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: stg_institutions
+    columns:
+      - name: cert
+        tests:
+          - unique
+          - not_null
+      - name: bank_name
+        tests:
+          - not_null

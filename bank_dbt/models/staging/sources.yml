@@ -6,3 +6,4 @@ sources:
     tables:
       - name: raw_financials
       - name: raw_mergers
+      - name: raw_institutions
