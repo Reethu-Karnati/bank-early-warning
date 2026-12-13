@@ -1,14 +1,11 @@
 import time
-import duckdb
 import requests
 import pandas as pd
 
-# Which banks do we need names for? Every large bank in the risk score.
-con = duckdb.connect("banks.duckdb", read_only=True)
-certs = con.execute(
-    "select distinct cert from bank_risk_score where is_large_bank order by cert"
-).fetchdf()["cert"].tolist()
-con.close()
+# Which banks do we need names for? Every bank over $10B in any quarter of the raw data.
+# (ASSET is in thousands, so 10,000,000 = $10B)
+fin = pd.read_csv("all_banks_2020_2023.csv")
+certs = sorted(fin.loc[fin["ASSET"] >= 10000000, "CERT"].unique().tolist())
 print("Large banks needing names:", len(certs))
 
 rows = []
@@ -25,3 +22,7 @@ df = pd.DataFrame(rows)
 print("Names received:", len(df))
 df.to_csv("institutions_large.csv", index=False)
 print(df.head().to_string(index=False))
+
+# Data check: which banks did the API not return a name for?
+missing = sorted(set(certs) - set(df["CERT"]))
+print("Banks with no name returned:", missing)
