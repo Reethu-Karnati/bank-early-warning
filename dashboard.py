@@ -14,7 +14,9 @@ dates = con.execute(
 chosen = st.selectbox("Quarter", dates)
 
 df = con.execute("""
-    select cert,
+        select bank_name,
+           city || ', ' || state as location,
+           cert,
            round(total_assets_usd / 1e9, 1) as assets_billions,
            growth_adjusted_x,
            below_peak_pct,
