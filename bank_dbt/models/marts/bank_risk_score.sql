@@ -50,7 +50,10 @@ scored as (
 )
 
 select
-    *,
+    s.*,
+    i.bank_name,
+    i.city,
+    i.state,
     coalesce(first_deposits_usd >= 1e9
              and growth_adjusted_x > 2
              and below_peak_pct < -10, false)       as deposit_signal,
@@ -59,4 +62,5 @@ select
     total_assets_usd >= 10e9
       and (coalesce(first_deposits_usd >= 1e9 and growth_adjusted_x > 2 and below_peak_pct < -10, false)
            or coalesce(texas_ratio_pct > 50, false)) as risk_flag
-from scored
+from scored s
+left join {{ ref('stg_institutions') }} i on i.cert = s.cert
