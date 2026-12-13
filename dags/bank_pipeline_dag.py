@@ -28,6 +28,13 @@ with DAG(
         cwd=PROJECT,
     )
 
+
+
+    ingest_institutions = BashOperator(
+        task_id="ingest_institutions",
+        bash_command=f"{PY} ingest_institutions.py",
+        cwd=PROJECT,
+    )
     load_raw = BashOperator(
         task_id="load_raw",
         bash_command=f"{PY} load_raw.py",
@@ -40,4 +47,5 @@ with DAG(
         cwd=f"{PROJECT}/bank_dbt",
     )
 
-    [ingest_financials, ingest_mergers] >> load_raw >> dbt_build
+    ingest_financials >> ingest_institutions
+    [ingest_institutions, ingest_mergers] >> load_raw >> dbt_build
