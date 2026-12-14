@@ -47,5 +47,11 @@ with DAG(
         cwd=f"{PROJECT}/bank_dbt",
     )
 
+    export_dashboard = BashOperator(
+        task_id="export_dashboard",
+        bash_command=f"{PY} export_dashboard_data.py",
+        cwd=PROJECT,
+    )
+
     ingest_financials >> ingest_institutions
-    [ingest_institutions, ingest_mergers] >> load_raw >> dbt_build
+    [ingest_institutions, ingest_mergers] >> load_raw >> dbt_build >> export_dashboard
