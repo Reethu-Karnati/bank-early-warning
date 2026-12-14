@@ -2,19 +2,21 @@
 
 **Could public data have warned us before Silicon Valley Bank failed?**
 
-A data pipeline that pulls quarterly reports for every FDIC-insured US bank and flags banks showing early warning signs. It uses two signals for two kinds of crisis, is tested on both the 2023 bank collapses and the 2008 financial crisis, and runs on a quarterly schedule with Airflow.
+**Live dashboard: [bank-early-warning.streamlit.app](https://bank-early-warning.streamlit.app)** — pick a quarter and see which large US banks were flagged, and why.
+
+A data pipeline that pulls quarterly reports for every FDIC-insured US bank and flags banks showing early warning signs. It uses two signals for two kinds of crisis, is tested on both the 2023 bank collapses and the 2008 financial crisis, runs on a quarterly schedule with Airflow, and publishes a watchlist dashboard.
 
 ## Pipeline
 
 Airflow DAG `bank_early_warning_pipeline` (runs quarterly, full run about 1 minute):
 
 ```
-ingest_financials ─┐
-                   ├─> load_raw ──> dbt_build
-ingest_mergers ────┘
+ingest_financials ──> ingest_institutions ─┐
+                                           ├─> load_raw ──> dbt_build ──> export_dashboard
+ingest_mergers ────────────────────────────┘
 ```
 
-FDIC API → Python (`ingest_fdic.py`, `step16_all_mergers.py`) → CSV → `load_raw.py` → DuckDB → dbt staging models (cleaned and tested) → `bank_risk_score` (warning signals)
+FDIC API → Python ingestion → CSV → DuckDB → dbt staging models (cleaned and tested) → `bank_risk_score` (warning signals, bank names) → Parquet export → Streamlit dashboard
 
 ![dbt lineage graph](docs/lineage.png)
 
@@ -27,6 +29,8 @@ FDIC API → Python (`ingest_fdic.py`, `step16_all_mergers.py`) → CSV → `loa
 | v2.0 | 2008 backtest; merger-adjusted growth; Texas ratio credit signal; two-signal risk score in dbt |
 | v2.1 | Texas ratio adjusted for government-guaranteed bad loans (removed the last 2022 false alarm) |
 | v3.0 | Orchestrated with Apache Airflow 3: one DAG, parallel downloads, retries, quarterly schedule |
+| v3.1 | Streamlit watchlist dashboard; bank names joined in dbt (with tests) |
+| v3.2 | Dashboard deployed online from a small Parquet export (Streamlit Community Cloud) |
 
 ## The two signals
 
@@ -35,7 +39,7 @@ FDIC API → Python (`ingest_fdic.py`, `step16_all_mergers.py`) → CSV → `loa
 | **Deposit signal** | Deposit runs (like 2023) | Deposits grew more than 2x from the start (adjusted for mergers) **and** are now more than 10% below their peak; bank had at least $1B deposits at the start |
 | **Capital signal** | Bad-loan crises (like 2008) | Adjusted Texas ratio above 50%: (bad loans − government-guaranteed bad loans + repossessed property) ÷ (core capital + loan-loss reserves) |
 
-A bank over $10B in assets is flagged if **either** signal fires.
+A bank over $10B in assets is flagged if **either** signal fires. A flag is a warning to look closer, not a prediction that the bank will fail.
 
 ## Results
 
@@ -76,6 +80,8 @@ First Republic was **not** caught: its deposits kept growing until the run in ea
 - **Partially guaranteed loans:** the FDIC field (`NCGTYPAR`) includes loans that are only partly guaranteed, so subtracting it fully slightly understates risk.
 - **Internal restructurings** inside large banking groups can still look like growth.
 - **Reporting delay:** banks file quarterly reports weeks after quarter-end; backtests count only failures after a report would have been available.
+- **Online dashboard refresh:** the live app shows the Parquet file committed to GitHub; it updates when a new export is pushed.
+- **One bank without a name:** CERT 58339 has no FDIC institutions record (history shows "Bank of China"); it is over $10B in only one quarter and does not affect results.
 
 ## Data sources
 
@@ -87,27 +93,38 @@ First Republic was **not** caught: its deposits kept growing until the run in ea
 
 | Path | What it does |
 | --- | --- |
-| `dags/bank_pipeline_dag.py` | Airflow DAG: the 4 pipeline tasks, their order, schedule and retries |
+| `dags/bank_pipeline_dag.py` | Airflow DAG: the 6 pipeline tasks, their order, schedule and retries |
 | `ingest_fdic.py` | Downloads all banks' quarterly data for a range of years: `python ingest_fdic.py 2020 2023` |
 | `step16_all_mergers.py` | Downloads mergers and absorptions for a date range |
-| `load_raw.py` | Loads the CSVs into DuckDB (`raw_financials`, `raw_mergers`) |
-| `bank_dbt/models/staging/` | `stg_financials`, `stg_mergers` with data tests |
-| `bank_dbt/models/marts/bank_risk_score.sql` | Deposit signal, capital signal, final risk flag |
-| `step1_...` to `step30_...` | The exploration and backtests, in the order they were built |
+| `ingest_institutions.py` | Downloads names for every bank over $10B, 50 per API call, and reports any missing |
+| `load_raw.py` | Loads the CSVs into DuckDB (`raw_financials`, `raw_mergers`, `raw_institutions`) |
+| `bank_dbt/models/staging/` | `stg_financials`, `stg_mergers`, `stg_institutions` with data tests |
+| `bank_dbt/models/marts/bank_risk_score.sql` | Deposit signal, capital signal, final risk flag, bank names |
+| `export_dashboard_data.py` | Exports large-bank risk scores to `dashboard_data/bank_risk_score_large.parquet` |
+| `dashboard.py` | Streamlit watchlist dashboard (reads the Parquet file) |
+| `step1_...` to `step31_...` | The exploration and backtests, in the order they were built |
 
 ## How to run
 
-**Pipeline only:**
+**Dashboard only (uses the committed Parquet file):**
+
+```bash
+pip install -r requirements.txt
+streamlit run dashboard.py
+```
+
+**Full pipeline:**
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install requests pandas duckdb dbt-duckdb
+pip install requests pandas duckdb dbt-duckdb streamlit
 python ingest_fdic.py 2020 2023
 python step16_all_mergers.py 2020-01-01 2022-12-31
+python ingest_institutions.py
 python load_raw.py
-cd bank_dbt
-dbt build
+(cd bank_dbt && dbt build)
+python export_dashboard_data.py
 ```
 
 **With Airflow (separate environment, so Airflow's pinned packages don't affect the pipeline):**
@@ -124,11 +141,11 @@ Update the `PROJECT` path at the top of `dags/bank_pipeline_dag.py` to your own 
 
 ## Tools
 
-Python, pandas, requests, REST APIs, DuckDB, SQL (CTEs, window functions, joins), dbt (models, sources, data tests, docs), Apache Airflow 3 (DAGs, BashOperator, scheduling, retries), Git/GitHub.
+Python, pandas, requests, REST APIs, DuckDB, SQL (CTEs, window functions, joins), Parquet, dbt (models, sources, data tests, docs), Apache Airflow 3 (DAGs, BashOperator, scheduling, retries), Streamlit, Streamlit Community Cloud, Git/GitHub.
 
 ## Roadmap
 
-- Dashboard of the current watchlist
+- Refresh the online dashboard automatically after each pipeline run
 - Customer complaint data (CFPB) as a third signal, classified with an LLM
 - Migrate the dbt project to dbt v2
 - Handle internal restructurings inside banking groups
